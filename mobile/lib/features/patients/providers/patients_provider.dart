@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/patient_model.dart';
 
-class PatientsProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class PatientsProvider extends SessionNotifier {
 
   List<PatientListItemModel> _patients = [];
   PatientModel? _selectedPatient;
@@ -25,7 +24,7 @@ class PatientsProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         ApiConstants.patients,
         queryParameters: {'limit': limit, 'offset': offset},
       );
@@ -36,7 +35,7 @@ class PatientsProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load patients';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching patients';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching patients');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -52,7 +51,7 @@ class PatientsProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get('${ApiConstants.patients}/$id');
+      final response = await apiClient.dio.get('${ApiConstants.patients}/$id');
       if (response.statusCode == 200) {
         _selectedPatient = PatientModel.fromJson(response.data);
         _isLoading = false;
@@ -60,7 +59,7 @@ class PatientsProvider extends ChangeNotifier {
         return _selectedPatient;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Patient not found';
+      _errorMessage = ApiClient.errorDetail(e, 'Patient not found');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -84,7 +83,7 @@ class PatientsProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.patients,
         data: {
           'full_name': fullName,
@@ -106,7 +105,7 @@ class PatientsProvider extends ChangeNotifier {
         return newPatient;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to create patient';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to create patient');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

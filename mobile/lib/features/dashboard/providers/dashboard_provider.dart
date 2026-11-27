@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/dashboard_stats_model.dart';
 
-class DashboardProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class DashboardProvider extends SessionNotifier {
 
   DashboardStatsModel? _stats;
   bool _isLoading = false;
@@ -21,14 +20,14 @@ class DashboardProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(ApiConstants.dashboardStats);
+      final response = await apiClient.dio.get(ApiConstants.dashboardStats);
       if (response.statusCode == 200) {
         _stats = DashboardStatsModel.fromJson(response.data);
       } else {
         _errorMessage = 'Failed to load dashboard statistics';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching dashboard stats';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching dashboard stats');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

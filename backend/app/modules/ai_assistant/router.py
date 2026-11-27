@@ -1,8 +1,7 @@
-import os
 import re
 import logging
 from typing import Optional, List, Dict
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 import httpx
 
@@ -117,10 +116,8 @@ async def query_medicine_assistant(
             )
 
     # 2. Try LLM API (OpenAI) if API key available
-    openai_key = settings.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY")
-    if not openai_key or len(openai_key) <= 10:
-        logger.warning(f"[AI ASSISTANT] OPENAI_API_KEY is missing or invalid: {repr(openai_key)}")
-    else:
+    openai_key = (settings.OPENAI_API_KEY or "").strip()
+    if openai_key:
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 system_prompt = (
@@ -132,12 +129,15 @@ async def query_medicine_assistant(
                 messages = [{"role": "system", "content": system_prompt}]
                 if req.conversation_history:
                     for h in req.conversation_history[-4:]:
-                        messages.append({"role": h.get("role", "user"), "content": h.get("content", "")})
+                        role = h.get("role")
+                        content = h.get("content")
+                        if role in {"user", "assistant"} and content:
+                            messages.append({"role": role, "content": content})
                 messages.append({"role": "user", "content": req.message})
 
                 res = await client.post(
                     "https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {openai_key.strip()}"},
+                    headers={"Authorization": f"Bearer {openai_key}"},
                     json={
                         "model": "gpt-3.5-turbo",
                         "messages": messages,
@@ -151,9 +151,9 @@ async def query_medicine_assistant(
                         answer += MANDATORY_DISCLAIMER
                     return MedicineQueryResponse(reply=answer)
                 else:
-                    logger.error(f"[AI ASSISTANT] OpenAI API returned HTTP {res.status_code}: {res.text}")
-        except Exception as e:
-            logger.error(f"[AI ASSISTANT] OpenAI API call exception: {e}", exc_info=True)
+                    logger.error("AI assistant provider returned HTTP %s", res.status_code)
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+            logger.error("AI assistant provider request failed")
 
     # 3. Fallback Structured Medical Knowledge Engine
     for drug_key, drug_info in MEDICAL_KNOWLEDGE_BASE.items():

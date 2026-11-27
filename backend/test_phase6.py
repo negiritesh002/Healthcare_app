@@ -1,5 +1,6 @@
 import json
 import subprocess
+from pathlib import Path
 import urllib.request
 import urllib.error
 
@@ -24,8 +25,8 @@ def request(method, path, data=None, headers=None):
 
 def get_otp_from_redis(phone):
     out = subprocess.check_output(
-        ["docker", "compose", "exec", "redis", "redis-cli", "GET", f"otp:{phone}"],
-        cwd=r"e:\flutter health care app\backend"
+        ["docker", "compose", "exec", "-T", "redis", "redis-cli", "GET", f"otp:{phone}"],
+        cwd=Path(__file__).resolve().parent
     )
     return out.decode().strip()
 
@@ -37,6 +38,7 @@ def get_doctor_token(phone, name, specialty):
 
     if not resp_v.get("exists"):
         code, resp_s = request("POST", "/auth/signup", {
+            "signup_token": resp_v["signup_token"],
             "full_name": name,
             "phone": phone,
             "medical_specialty": specialty,

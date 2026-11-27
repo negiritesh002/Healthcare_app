@@ -53,10 +53,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
     if (!mounted) return;
 
-    if (success) {
-      // Doctor row created in Postgres & JWT saved -> Navigate to Home Dashboard
-      Navigator.of(context).popUntil((route) => route.isFirst);
-    } else if (auth.errorMessage != null) {
+    if (!success && auth.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(auth.errorMessage!),

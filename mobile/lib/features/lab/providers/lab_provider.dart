@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/lab_model.dart';
 
-class LabProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class LabProvider extends SessionNotifier {
 
   List<LabOrderModel> _orders = [];
   bool _isLoading = false;
@@ -28,7 +27,7 @@ class LabProvider extends ChangeNotifier {
         queryParams['status'] = statusFilter;
       }
 
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         ApiConstants.labOrders,
         queryParameters: queryParams,
       );
@@ -40,7 +39,7 @@ class LabProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load lab orders';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching lab orders';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching lab orders');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -59,7 +58,7 @@ class LabProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.labOrders,
         data: {
           'patient_id': patientId,
@@ -76,7 +75,7 @@ class LabProvider extends ChangeNotifier {
         return newOrder;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to create lab order';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to create lab order');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -97,7 +96,7 @@ class LabProvider extends ChangeNotifier {
         data['result_notes'] = resultNotes;
       }
 
-      final response = await _apiClient.dio.patch(
+      final response = await apiClient.dio.patch(
         '${ApiConstants.labOrders}/$orderId',
         data: data,
       );
@@ -109,7 +108,7 @@ class LabProvider extends ChangeNotifier {
         return true;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to update order status';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to update order status');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

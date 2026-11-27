@@ -11,39 +11,50 @@ def generate_otp() -> str:
     return f"{secrets.randbelow(900000) + 100000}"
 
 
-async def store_otp(redis: aioredis.Redis, phone: str, code: str, ttl_seconds: int = 300) -> None:
-    """Store 6-digit OTP code in Redis with a 5-minute TTL (otp:{phone})."""
-    key = f"otp:{phone}"
-    await redis.setex(key, ttl_seconds, code)
+async def store_otp(redis: aioredis.Redis, phone: str, code: str) -> bool:
+    """Issue one code per 30 seconds and reset the attempt count."""
+    return bool(await redis.eval(
+        """
+        if not redis.call('SET', KEYS[1], '1', 'EX', 30, 'NX') then
+            return 0
+        end
+        redis.call('SET', KEYS[2], ARGV[1], 'EX', 300)
+        redis.call('SET', KEYS[3], '0', 'EX', 300)
+        return 1
+        """,
+        3, f"otp_cooldown:{phone}", f"otp:{phone}", f"otp_attempts:{phone}", code,
+    ))
 
 
 async def verify_otp(redis: aioredis.Redis, phone: str, code: str) -> bool:
-    """Verify OTP code against Redis and delete key on success (single-use)."""
-    key = f"otp:{phone}"
-    stored_code = await redis.get(key)
-    if stored_code and stored_code == code:
-        await redis.delete(key)
-        return True
-    return False
+    """Consume a correct code, or invalidate it after five failed attempts."""
+    return bool(await redis.eval(
+        """
+        local code = redis.call('GET', KEYS[1])
+        if not code then return 0 end
+        if code == ARGV[1] then
+            redis.call('DEL', KEYS[1], KEYS[2])
+            return 1
+        end
+        if redis.call('INCR', KEYS[2]) >= 5 then
+            redis.call('DEL', KEYS[1], KEYS[2])
+        else
+            redis.call('EXPIRE', KEYS[2], 300)
+        end
+        return 0
+        """,
+        2, f"otp:{phone}", f"otp_attempts:{phone}", code,
+    ))
 
 
-async def set_phone_verified(redis: aioredis.Redis, phone: str, ttl_seconds: int = 900) -> None:
-    """Set a short-lived Redis flag indicating phone number has been OTP-verified."""
-    key = f"phone_verified:{phone}"
-    await redis.setex(key, ttl_seconds, "1")
+async def create_signup_token(redis: aioredis.Redis, phone: str) -> str:
+    token = secrets.token_urlsafe(32)
+    await redis.setex(f"signup:{token}", 900, phone)
+    return token
 
 
-async def is_phone_verified(redis: aioredis.Redis, phone: str) -> bool:
-    """Check if phone number has been verified via OTP."""
-    key = f"phone_verified:{phone}"
-    value = await redis.get(key)
-    return value is not None
-
-
-async def clear_phone_verified(redis: aioredis.Redis, phone: str) -> None:
-    """Delete verified phone flag from Redis."""
-    key = f"phone_verified:{phone}"
-    await redis.delete(key)
+async def verify_signup_token(redis: aioredis.Redis, phone: str, token: str) -> bool:
+    return await redis.get(f"signup:{token}") == phone
 
 
 def create_access_token(doctor_id: str) -> str:

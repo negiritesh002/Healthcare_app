@@ -24,7 +24,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _handleSendOtp() async {
     final rawNumber = _phoneController.text.trim();
-    if (rawNumber.isEmpty || rawNumber.length < 7) {
+    final fullPhone = '$_selectedCountryCode$rawNumber';
+    if (rawNumber.length < 7 ||
+        !RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(fullPhone)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please enter a valid mobile number'),
@@ -34,7 +36,6 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final fullPhone = '$_selectedCountryCode$rawNumber';
     final auth = Provider.of<AuthProvider>(context, listen: false);
 
     final success = await auth.sendOtp(fullPhone);

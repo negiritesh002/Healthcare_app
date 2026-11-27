@@ -40,6 +40,7 @@ def get_doctor_token():
     code, resp_v = request("POST", "/auth/verify-otp", {"phone": phone, "otp_code": otp})
     if not resp_v or not resp_v.get("exists"):
         code, resp_s = request("POST", "/auth/signup", {
+            "signup_token": resp_v["signup_token"],
             "full_name": "Dr. LLM Tester",
             "phone": phone,
             "medical_specialty": "Cardiology",

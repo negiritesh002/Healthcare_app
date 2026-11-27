@@ -46,7 +46,6 @@ def get_doctor_account(phone, name, specialty):
     request("POST", "/auth/send-otp", {"phone": phone})
     p(f"Retrieving OTP from Redis for {phone}...")
     otp = get_otp_from_redis(phone)
-    p(f"OTP retrieved: {otp}")
     assert otp is not None, f"OTP not found in Redis for {phone}"
 
     p(f"Verifying OTP for {phone}...")
@@ -55,6 +54,7 @@ def get_doctor_account(phone, name, specialty):
     if not resp_v or not resp_v.get("exists"):
         p(f"Signing up doctor {name}...")
         code, resp_s = request("POST", "/auth/signup", {
+            "signup_token": resp_v["signup_token"],
             "full_name": name,
             "phone": phone,
             "medical_specialty": specialty,
@@ -117,19 +117,19 @@ async def run_async_tests():
     # TEST WEBSOCKET SECURITY & REAL-TIME CHAT
     # ----------------------------------------------------
     p("\n4. Testing WebSocket Security Rejection (Doctor C trying to join A and B's channel)...")
-    ws_uri_c = f"{WS_URL}/messaging/ws/{conv_id}?token={token_c}"
+    ws_uri = f"{WS_URL}/messaging/ws/{conv_id}"
     try:
-        async with websockets.connect(ws_uri_c) as ws_c:
+        async with websockets.connect(ws_uri, subprotocols=["healthcare.chat", token_c]) as ws_c:
             await ws_c.recv()
             assert False, "Doctor C should NOT have been allowed to connect!"
     except (websockets.exceptions.InvalidStatus, websockets.exceptions.ConnectionClosed, Exception) as e:
         p(f"WebSocket rejected Doctor C as unauthorized participant: {e}")
 
     p("\n5. Testing Real-Time WebSocket Messaging (Doctor A -> Doctor B via Redis PubSub)...")
-    ws_uri_a = f"{WS_URL}/messaging/ws/{conv_id}?token={token_a}"
-    ws_uri_b = f"{WS_URL}/messaging/ws/{conv_id}?token={token_b}"
-
-    async with websockets.connect(ws_uri_a) as ws_a, websockets.connect(ws_uri_b) as ws_b:
+    async with (
+        websockets.connect(ws_uri, subprotocols=["healthcare.chat", token_a]) as ws_a,
+        websockets.connect(ws_uri, subprotocols=["healthcare.chat", token_b]) as ws_b,
+    ):
         test_content = "Hello Dr. Bob! Can you review the ICU patient's vitals?"
         await ws_a.send(json.dumps({"content": test_content}))
 

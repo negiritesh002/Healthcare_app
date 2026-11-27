@@ -1,68 +1,44 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../../../core/secure_storage.dart';
 import '../models/doctor_model.dart';
 
-enum AuthStatus { unauthenticated, authenticating, authenticated, error }
+enum AuthStatus { unauthenticated, authenticating, authenticated }
 
-class AuthProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class AuthProvider extends SessionNotifier {
   final SecureStorageService _storage = SecureStorageService();
 
-  AuthStatus _status = AuthStatus.unauthenticated;
+  AuthStatus _status = AuthStatus.authenticating;
   DoctorModel? _currentDoctor;
   String? _pendingPhone;
+  String? _signupToken;
   String? _errorMessage;
   bool _isLoading = false;
 
   AuthStatus get status => _status;
   DoctorModel? get currentDoctor => _currentDoctor;
-  String? get pendingPhone => _pendingPhone;
   String? get errorMessage => _errorMessage;
   bool get isLoading => _isLoading;
 
   AuthProvider() {
-    tryAutoLogin();
+    _restoreSession();
   }
 
-  void setPendingPhone(String phone) {
-    _pendingPhone = phone;
-    notifyListeners();
-  }
-
-  Future<void> tryAutoLogin() async {
-    _isLoading = true;
-    notifyListeners();
-
+  Future<void> _restoreSession() async {
     try {
       final token = await _storage.getToken();
       if (token != null && token.isNotEmpty) {
-        final response = await _apiClient.dio.get(ApiConstants.me);
-        if (response.statusCode == 200) {
-          _currentDoctor = DoctorModel.fromJson(response.data);
-          _status = AuthStatus.authenticated;
-          await _storage.saveDoctor(_currentDoctor!.toJson());
-        } else {
-          await _storage.clearAll();
-          _status = AuthStatus.unauthenticated;
-        }
-      } else {
-        _status = AuthStatus.unauthenticated;
+        final response = await apiClient.dio.get(ApiConstants.me);
+        _currentDoctor = DoctorModel.fromJson(response.data);
       }
     } catch (_) {
-      // Fallback offline cached profile or clear if invalid
-      final cachedDoctor = await _storage.getDoctor();
-      if (cachedDoctor != null) {
-        _currentDoctor = DoctorModel.fromJson(cachedDoctor);
-        _status = AuthStatus.authenticated;
-      } else {
-        await _storage.clearAll();
-        _status = AuthStatus.unauthenticated;
-      }
+      _currentDoctor = null;
     } finally {
-      _isLoading = false;
+      _status = _currentDoctor == null
+          ? AuthStatus.unauthenticated
+          : AuthStatus.authenticated;
       notifyListeners();
     }
   }
@@ -73,19 +49,20 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.sendOtp,
         data: {'phone': phone},
       );
       if (response.statusCode == 200) {
         _pendingPhone = phone;
+        _signupToken = null;
         _isLoading = false;
         notifyListeners();
         return true;
       }
       _errorMessage = 'Failed to send OTP code';
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error sending OTP';
+      _errorMessage = ApiClient.errorDetail(e, 'Unable to send the code');
     } catch (e) {
       _errorMessage = e.toString();
     }
@@ -103,12 +80,9 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.verifyOtp,
-        data: {
-          'phone': _pendingPhone,
-          'otp_code': otpCode,
-        },
+        data: {'phone': _pendingPhone, 'otp_code': otpCode},
       );
 
       if (response.statusCode == 200) {
@@ -116,23 +90,23 @@ class AuthProvider extends ChangeNotifier {
         if (exists) {
           final token = response.data['access_token'] as String;
           final doctorData = response.data['doctor'] as Map<String, dynamic>;
-          _currentDoctor = DoctorModel.fromJson(doctorData);
-
+          final doctor = DoctorModel.fromJson(doctorData);
           await _storage.saveToken(token);
-          await _storage.saveDoctor(_currentDoctor!.toJson());
+          _currentDoctor = doctor;
 
           _status = AuthStatus.authenticated;
           _isLoading = false;
           notifyListeners();
           return true; // Exists & logged in
         } else {
+          _signupToken = response.data['signup_token'] as String;
           _isLoading = false;
           notifyListeners();
           return false; // Does not exist -> route to signup
         }
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Invalid OTP code';
+      _errorMessage = ApiClient.errorDetail(e, 'Unable to verify the code');
     } catch (e) {
       _errorMessage = e.toString();
     }
@@ -148,18 +122,19 @@ class AuthProvider extends ChangeNotifier {
     required String hospitalClinicAddress,
     required String medicalLicenseNumber,
   }) async {
-    if (_pendingPhone == null) return false;
+    if (_pendingPhone == null || _signupToken == null) return false;
 
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.signup,
         data: {
           'full_name': fullName,
           'phone': _pendingPhone,
+          'signup_token': _signupToken,
           'medical_specialty': medicalSpecialty,
           'hospital_clinic_address': hospitalClinicAddress,
           'medical_license_number': medicalLicenseNumber,
@@ -169,10 +144,10 @@ class AuthProvider extends ChangeNotifier {
       if (response.statusCode == 201 || response.statusCode == 200) {
         final token = response.data['access_token'] as String;
         final doctorData = response.data['doctor'] as Map<String, dynamic>;
-        _currentDoctor = DoctorModel.fromJson(doctorData);
-
+        final doctor = DoctorModel.fromJson(doctorData);
         await _storage.saveToken(token);
-        await _storage.saveDoctor(_currentDoctor!.toJson());
+        _currentDoctor = doctor;
+        _signupToken = null;
 
         _status = AuthStatus.authenticated;
         _isLoading = false;
@@ -180,7 +155,7 @@ class AuthProvider extends ChangeNotifier {
         return true;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Signup failed';
+      _errorMessage = ApiClient.errorDetail(e, 'Unable to create the account');
     } catch (e) {
       _errorMessage = e.toString();
     }
@@ -194,6 +169,7 @@ class AuthProvider extends ChangeNotifier {
     await _storage.clearAll();
     _currentDoctor = null;
     _pendingPhone = null;
+    _signupToken = null;
     _status = AuthStatus.unauthenticated;
     notifyListeners();
   }

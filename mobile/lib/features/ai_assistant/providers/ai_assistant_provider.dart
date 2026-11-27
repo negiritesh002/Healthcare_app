@@ -1,11 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 
-class AIAssistantProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
-
+class AIAssistantProvider extends SessionNotifier {
   final List<Map<String, String>> _chatMessages = [];
   bool _isLoading = false;
   String? _errorMessage;
@@ -16,24 +14,22 @@ class AIAssistantProvider extends ChangeNotifier {
 
   Future<void> sendQuery(String userQuery) async {
     final queryText = userQuery.trim();
-    if (queryText.isEmpty) return;
+    if (queryText.isEmpty || _isLoading) return;
 
+    final historyStart = _chatMessages.length < 4
+        ? 0
+        : _chatMessages.length - 4;
+    final history = _chatMessages.sublist(historyStart);
     _chatMessages.add({'role': 'user', 'content': queryText});
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final history = _chatMessages
-          .map((m) => {'role': m['role']!, 'content': m['content']!})
-          .toList();
-
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.aiMedicineQuery,
-        data: {
-          'message': queryText,
-          'conversation_history': history,
-        },
+        options: Options(receiveTimeout: const Duration(seconds: 25)),
+        data: {'message': queryText, 'conversation_history': history},
       );
 
       if (response.statusCode == 200) {
@@ -43,7 +39,10 @@ class AIAssistantProvider extends ChangeNotifier {
         _errorMessage = 'Failed to get response from AI Assistant';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error querying AI Assistant';
+      _errorMessage = ApiClient.errorDetail(
+        e,
+        'Network error querying AI Assistant',
+      );
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

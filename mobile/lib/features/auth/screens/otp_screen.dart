@@ -60,17 +60,14 @@ class _OtpScreenState extends State<OtpScreen> {
 
     if (!mounted) return;
 
-    if (result == true) {
-      // Doctor exists in Postgres & JWT saved -> Navigate to Home Dashboard
-      Navigator.of(context).popUntil((route) => route.isFirst);
-    } else if (result == false) {
+    if (result == false) {
       // New Doctor -> Navigate to Doctor Details Form (Signup Screen)
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => SignupScreen(phone: widget.phone),
         ),
       );
-    } else if (auth.errorMessage != null) {
+    } else if (result == null && auth.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(auth.errorMessage!),
@@ -87,7 +84,7 @@ class _OtpScreenState extends State<OtpScreen> {
     if (success && mounted) {
       _startTimer();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('New OTP code sent! Check backend logs.')),
+        const SnackBar(content: Text('A new verification code was issued.')),
       );
     }
   }

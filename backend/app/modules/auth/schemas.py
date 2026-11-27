@@ -1,20 +1,24 @@
 from uuid import UUID
 from datetime import datetime
+from typing import Annotated
 from pydantic import BaseModel, Field
+
+PhoneNumber = Annotated[str, Field(pattern=r"^\+[1-9][0-9]{7,14}$")]
 
 
 class SendOTPRequest(BaseModel):
-    phone: str = Field(..., description="Phone number with country code, e.g. +1234567890")
+    phone: PhoneNumber
 
 
 class VerifyOTPRequest(BaseModel):
-    phone: str = Field(..., description="Phone number with country code")
-    otp_code: str = Field(..., min_length=6, max_length=6, description="6-digit OTP code")
+    phone: PhoneNumber
+    otp_code: str = Field(..., pattern=r"^[0-9]{6}$")
 
 
 class SignupRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=255)
-    phone: str = Field(..., description="Verified phone number")
+    phone: PhoneNumber
+    signup_token: str = Field(..., pattern=r"^[A-Za-z0-9_-]{43}$")
     medical_specialty: str = Field(..., min_length=2, max_length=255)
     hospital_clinic_address: str = Field(..., min_length=5, max_length=500)
     medical_license_number: str = Field(..., min_length=3, max_length=100)
@@ -35,6 +39,7 @@ class DoctorOut(BaseModel):
 
 class VerifyOTPResponse(BaseModel):
     exists: bool
+    signup_token: str | None = None
     access_token: str | None = None
     token_type: str | None = None
     doctor: DoctorOut | None = None

@@ -2,10 +2,12 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 import redis.asyncio as aioredis
 
 from app.db.session import get_db
 from app.core.redis_client import get_redis
+from app.core.config import settings
 from app.shared.dependencies import get_current_doctor
 from app.modules.auth.models import Doctor
 from app.modules.auth.schemas import (
@@ -20,11 +22,11 @@ from app.modules.auth.service import (
     generate_otp,
     store_otp,
     verify_otp,
-    set_phone_verified,
-    is_phone_verified,
-    clear_phone_verified,
+    create_signup_token,
+    verify_signup_token,
     create_access_token,
 )
+from app.modules.auth.supabase_phone import send_sms_otp, verify_sms_otp
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +38,21 @@ async def send_otp(
     req: SendOTPRequest,
     redis: aioredis.Redis = Depends(get_redis)
 ):
-    code = generate_otp()
-    await store_otp(redis, req.phone, code)
-    logger.info(f"========== [DEV SMS MOCK] OTP for {req.phone}: {code} ==========")
+    if settings.SUPABASE_URL:
+        await send_sms_otp(req.phone)
+    elif settings.DEV_LOG_OTP:
+        code = generate_otp()
+        if not await store_otp(redis, req.phone, code):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Wait 30 seconds before requesting another code",
+            )
+        logger.info("[DEV SMS MOCK] OTP for %s: %s", req.phone, code)
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="OTP delivery is unavailable",
+        )
     return {"message": "OTP sent successfully", "phone": req.phone}
 
 
@@ -48,15 +62,17 @@ async def verify_otp_endpoint(
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis)
 ):
-    is_valid = await verify_otp(redis, req.phone, req.otp_code)
+    if settings.SUPABASE_URL:
+        is_valid = await verify_sms_otp(req.phone, req.otp_code)
+    elif settings.DEV_LOG_OTP:
+        is_valid = await verify_otp(redis, req.phone, req.otp_code)
+    else:
+        is_valid = False
     if not is_valid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired OTP code"
         )
-
-    # Set short-lived verification flag for signup flow
-    await set_phone_verified(redis, req.phone)
 
     # Check if doctor exists in DB
     stmt = select(Doctor).where(Doctor.phone == req.phone)
@@ -64,7 +80,8 @@ async def verify_otp_endpoint(
     doctor = result.scalar_one_or_none()
 
     if doctor is None:
-        return VerifyOTPResponse(exists=False)
+        signup_token = await create_signup_token(redis, req.phone)
+        return VerifyOTPResponse(exists=False, signup_token=signup_token)
 
     token = create_access_token(doctor.id)
     return VerifyOTPResponse(
@@ -81,38 +98,27 @@ async def signup(
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis)
 ):
-    # Verify phone was OTP-verified
-    verified = await is_phone_verified(redis, req.phone)
-    if not verified:
+    if not await verify_signup_token(redis, req.phone, req.signup_token):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Phone number has not been verified with OTP"
+            detail="Verify the phone number again before signing up",
         )
 
-    # Check for existing doctor
-    stmt = select(Doctor).where(Doctor.phone == req.phone)
+    stmt = (
+        insert(Doctor)
+        .values(**req.model_dump(exclude={"signup_token"}))
+        .on_conflict_do_nothing(index_elements=[Doctor.phone])
+        .returning(Doctor)
+    )
     result = await db.execute(stmt)
-    existing_doctor = result.scalar_one_or_none()
-    if existing_doctor:
+    doctor = result.scalar_one_or_none()
+    if doctor is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Doctor with this phone number is already registered"
         )
 
-    # Create new Doctor record
-    doctor = Doctor(
-        full_name=req.full_name,
-        phone=req.phone,
-        medical_specialty=req.medical_specialty,
-        hospital_clinic_address=req.hospital_clinic_address,
-        medical_license_number=req.medical_license_number,
-    )
-    db.add(doctor)
     await db.commit()
-    await db.refresh(doctor)
-
-    # Clear verified flag from Redis
-    await clear_phone_verified(redis, req.phone)
 
     token = create_access_token(doctor.id)
     return TokenResponse(

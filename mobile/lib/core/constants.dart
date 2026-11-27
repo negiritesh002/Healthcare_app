@@ -1,18 +1,21 @@
 import 'package:flutter/foundation.dart';
 
 class ApiConstants {
-  // Configured for active Wi-Fi LAN IP (192.168.0.103), Android Emulator (10.0.2.2), or Web/Desktop (localhost)
+  static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
+
   static String get baseUrl {
-    if (kIsWeb) {
-      return 'http://localhost:8000';
+    if (_configuredBaseUrl.isNotEmpty) {
+      return _configuredBaseUrl.replaceFirst(RegExp(r'/+$'), '');
     }
-    // Set to host Wi-Fi IP address 192.168.0.103 (or 10.0.2.2 for Android emulator)
-    return 'http://192.168.0.103:8000';
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8000';
+    }
+    return 'http://localhost:8000';
   }
 
   static String get wsBaseUrl {
-    final base = baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://');
-    return base;
+    final uri = Uri.parse(baseUrl);
+    return uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws').toString();
   }
 
   static const String sendOtp = '/auth/send-otp';

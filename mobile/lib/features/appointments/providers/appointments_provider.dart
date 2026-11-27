@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/appointment_model.dart';
 
-class AppointmentsProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class AppointmentsProvider extends SessionNotifier {
 
   List<AppointmentModel> _appointments = [];
   DateTime _selectedDate = DateTime.now();
@@ -36,7 +35,7 @@ class AppointmentsProvider extends ChangeNotifier {
 
     try {
       final dateStr = _formatDateString(targetDate);
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         ApiConstants.appointments,
         queryParameters: {'date': dateStr},
       );
@@ -48,7 +47,7 @@ class AppointmentsProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load appointments';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching appointments';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching appointments');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -68,7 +67,7 @@ class AppointmentsProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.appointments,
         data: {
           'patient_id': patientId,
@@ -86,7 +85,7 @@ class AppointmentsProvider extends ChangeNotifier {
         return newAppointment;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to book appointment';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to book appointment');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -102,7 +101,7 @@ class AppointmentsProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.patch(
+      final response = await apiClient.dio.patch(
         '${ApiConstants.appointments}/$appointmentId',
         data: {'status': newStatus},
       );
@@ -114,7 +113,7 @@ class AppointmentsProvider extends ChangeNotifier {
         return true;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to update status';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to update status');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

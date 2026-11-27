@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/nurse_model.dart';
 
-class NursesProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class NursesProvider extends SessionNotifier {
 
   List<NurseModel> _nurses = [];
   List<NurseAssignmentModel> _assignments = [];
@@ -29,7 +28,7 @@ class NursesProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(ApiConstants.nurses);
+      final response = await apiClient.dio.get(ApiConstants.nurses);
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data;
         _nurses = data.map((item) => NurseModel.fromJson(item)).toList();
@@ -37,7 +36,7 @@ class NursesProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load nurses';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching nurses';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching nurses');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -52,7 +51,7 @@ class NursesProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get('${ApiConstants.nurses}/assignments');
+      final response = await apiClient.dio.get('${ApiConstants.nurses}/assignments');
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data;
         _assignments = data.map((item) => NurseAssignmentModel.fromJson(item)).toList();
@@ -60,7 +59,7 @@ class NursesProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load nurse assignments';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching assignments';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching assignments');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -79,7 +78,7 @@ class NursesProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         '${ApiConstants.nurses}/$nurseId/assign',
         data: {
           'patient_id': patientId,
@@ -96,7 +95,7 @@ class NursesProvider extends ChangeNotifier {
         return newAssignment;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to assign nurse';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to assign nurse');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

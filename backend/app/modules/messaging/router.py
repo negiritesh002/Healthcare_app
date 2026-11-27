@@ -3,8 +3,7 @@ import asyncio
 import logging
 from datetime import datetime
 from uuid import UUID
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, WebSocket, WebSocketDisconnect, Query
+from fastapi import APIRouter, Depends, HTTPException, status, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_, and_
 from sqlalchemy.orm import joinedload
@@ -26,6 +25,7 @@ from app.modules.messaging.schemas import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+CHAT_PROTOCOL = "healthcare.chat"
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
@@ -213,21 +213,21 @@ async def list_conversation_messages(
 async def websocket_chat_endpoint(
     websocket: WebSocket,
     conversation_id: str,
-    token: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
     """
     Real-time WebSocket chat endpoint for conversations.
-    Authenticates via JWT token query parameter.
+    Authenticates using the JWT offered in the WebSocket subprotocol header.
     Rejects connection with close code 4003 (Forbidden) if doctor is not a participant in conversation.
     Uses Redis PubSub bridge (channel: conversation:{id}) for real-time delivery across instances.
     """
-    if not token:
+    protocols = websocket.scope.get("subprotocols", [])
+    if len(protocols) != 2 or protocols[0] != CHAT_PROTOCOL:
         await websocket.close(code=4003, reason="Token required")
         return
 
-    payload = decode_token(token)
+    payload = decode_token(protocols[1])
     if not payload or "sub" not in payload:
         await websocket.close(code=4003, reason="Invalid token")
         return
@@ -263,10 +263,14 @@ async def websocket_chat_endpoint(
         await websocket.close(code=4003, reason="Unauthorized participant")
         return
 
-    await websocket.accept()
     pubsub = redis.pubsub()
-    channel_name = f"conversation:{conversation_id}"
-    await pubsub.subscribe(channel_name)
+    channel_name = f"conversation:{conv_uuid}"
+    try:
+        await pubsub.subscribe(channel_name)
+        await websocket.accept(subprotocol=CHAT_PROTOCOL)
+    except BaseException:
+        await pubsub.aclose()
+        raise
 
     async def redis_listener():
         try:
@@ -322,4 +326,5 @@ async def websocket_chat_endpoint(
         logger.error(f"WebSocket error: {e}")
     finally:
         listener_task.cancel()
-        await pubsub.unsubscribe(channel_name)
+        await asyncio.gather(listener_task, return_exceptions=True)
+        await pubsub.aclose()

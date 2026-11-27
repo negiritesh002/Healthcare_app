@@ -26,11 +26,44 @@ class HealthcareApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ChangeNotifierProvider(
+      create: (_) => AuthProvider(),
+      child: const _SessionApp(),
+    );
+  }
+}
+
+class _SessionApp extends StatelessWidget {
+  const _SessionApp();
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.select((AuthProvider auth) => auth.status);
+    final authenticated = status == AuthStatus.authenticated;
+    final app = MaterialApp(
+      title: 'Healthcare App',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF00796B),
+          primary: const Color(0xFF00796B),
+          surface: const Color(0xFFF4F7F6),
+        ),
+        textTheme: GoogleFonts.interTextTheme(Theme.of(context).textTheme),
+      ),
+      home: switch (status) {
+        AuthStatus.authenticating => const Scaffold(
+          body: Center(child: SpinKitPulse(color: Color(0xFF00796B), size: 60)),
+        ),
+        AuthStatus.authenticated => const MainNavigationScreen(),
+        AuthStatus.unauthenticated => const LoginScreen(),
+      },
+    );
+    if (!authenticated) return app;
+
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider<AuthProvider>(
-          create: (_) => AuthProvider(),
-        ),
         ChangeNotifierProvider<DashboardProvider>(
           create: (_) => DashboardProvider(),
         ),
@@ -40,15 +73,11 @@ class HealthcareApp extends StatelessWidget {
         ChangeNotifierProvider<AppointmentsProvider>(
           create: (_) => AppointmentsProvider(),
         ),
-        ChangeNotifierProvider<LabProvider>(
-          create: (_) => LabProvider(),
-        ),
+        ChangeNotifierProvider<LabProvider>(create: (_) => LabProvider()),
         ChangeNotifierProvider<PharmacyProvider>(
           create: (_) => PharmacyProvider(),
         ),
-        ChangeNotifierProvider<NursesProvider>(
-          create: (_) => NursesProvider(),
-        ),
+        ChangeNotifierProvider<NursesProvider>(create: (_) => NursesProvider()),
         ChangeNotifierProvider<AmbulanceProvider>(
           create: (_) => AmbulanceProvider(),
         ),
@@ -62,64 +91,7 @@ class HealthcareApp extends StatelessWidget {
           create: (_) => TeamDoctorProvider(),
         ),
       ],
-      child: MaterialApp(
-        title: 'Healthcare App',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF00796B),
-            primary: const Color(0xFF00796B),
-            surface: const Color(0xFFF4F7F6),
-          ),
-          textTheme: GoogleFonts.interTextTheme(Theme.of(context).textTheme),
-        ),
-        home: const AuthGate(),
-      ),
-    );
-  }
-}
-
-class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
-
-  @override
-  State<AuthGate> createState() => _AuthGateState();
-}
-
-class _AuthGateState extends State<AuthGate> {
-  bool _checkingSession = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkSession();
-  }
-
-  Future<void> _checkSession() async {
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    await auth.tryAutoLogin();
-    if (mounted) setState(() => _checkingSession = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_checkingSession) {
-      return const Scaffold(
-        backgroundColor: Color(0xFFF4F7F6),
-        body: Center(
-          child: SpinKitPulse(color: Color(0xFF00796B), size: 60),
-        ),
-      );
-    }
-
-    return Consumer<AuthProvider>(
-      builder: (context, auth, _) {
-        if (auth.status == AuthStatus.authenticated) {
-          return const MainNavigationScreen();
-        }
-        return const LoginScreen();
-      },
+      child: app,
     );
   }
 }

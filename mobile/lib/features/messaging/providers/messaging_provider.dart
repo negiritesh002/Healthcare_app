@@ -5,11 +5,11 @@ import 'package:dio/dio.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../../../core/secure_storage.dart';
 import '../models/messaging_model.dart';
 
-class MessagingProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class MessagingProvider extends SessionNotifier {
   final SecureStorageService _storage = SecureStorageService();
 
   List<ConversationModel> _conversations = [];
@@ -35,7 +35,7 @@ class MessagingProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(ApiConstants.conversations);
+      final response = await apiClient.dio.get(ApiConstants.conversations);
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data;
         _conversations = data.map((item) => ConversationModel.fromJson(item)).toList();
@@ -43,7 +43,7 @@ class MessagingProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load conversations';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching conversations';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching conversations');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -58,7 +58,7 @@ class MessagingProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.conversations,
         data: {'target_doctor_id': targetDoctorId},
       );
@@ -71,7 +71,7 @@ class MessagingProvider extends ChangeNotifier {
         return conv;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to start conversation';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to start conversation');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -87,7 +87,7 @@ class MessagingProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         '${ApiConstants.conversations}/$conversationId/messages',
       );
       if (response.statusCode == 200) {
@@ -97,7 +97,7 @@ class MessagingProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load messages';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching messages';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching messages');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -108,9 +108,11 @@ class MessagingProvider extends ChangeNotifier {
 
   Future<void> connectWebSocket(String conversationId) async {
     await disconnectWebSocket();
+    if (isDisposed) return;
     _activeConversationId = conversationId;
 
     final token = await _storage.getToken();
+    if (isDisposed || _activeConversationId != conversationId) return;
     if (token == null) {
       _errorMessage = 'Authentication token missing';
       notifyListeners();
@@ -118,11 +120,14 @@ class MessagingProvider extends ChangeNotifier {
     }
 
     final wsUri = Uri.parse(
-      '${ApiConstants.wsBaseUrl}/messaging/ws/$conversationId?token=$token',
+      '${ApiConstants.wsBaseUrl}/messaging/ws/$conversationId',
     );
 
     try {
-      _channel = WebSocketChannel.connect(wsUri);
+      _channel = WebSocketChannel.connect(
+        wsUri,
+        protocols: ['healthcare.chat', token],
+      );
       _subscription = _channel!.stream.listen(
         (data) {
           try {
@@ -135,18 +140,18 @@ class MessagingProvider extends ChangeNotifier {
               notifyListeners();
             }
           } catch (e) {
-            if (kDebugMode) print('Error parsing WS message: $e');
+            if (kDebugMode) debugPrint('Could not parse WebSocket message');
           }
         },
         onError: (err) {
-          if (kDebugMode) print('WS connection error: $err');
+          if (kDebugMode) debugPrint('WebSocket connection error');
         },
         onDone: () {
-          if (kDebugMode) print('WS connection closed');
+          if (kDebugMode) debugPrint('WebSocket connection closed');
         },
       );
     } catch (e) {
-      _errorMessage = 'Failed to connect real-time chat: $e';
+      _errorMessage = 'Failed to connect real-time chat';
       notifyListeners();
     }
   }
@@ -159,11 +164,13 @@ class MessagingProvider extends ChangeNotifier {
   }
 
   Future<void> disconnectWebSocket() async {
-    await _subscription?.cancel();
+    final subscription = _subscription;
+    final channel = _channel;
     _subscription = null;
-    await _channel?.sink.close();
     _channel = null;
     _activeConversationId = null;
+    await subscription?.cancel();
+    await channel?.sink.close();
   }
 
   @override

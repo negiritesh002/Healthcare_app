@@ -1,82 +1,83 @@
-Healthcare App
+# Healthcare App
 
-A full-stack healthcare management platform for medical practitioners — patient records, appointment scheduling, lab orders, pharmacy inventory, staff/ambulance dispatch, real-time doctor messaging, and an LLM-powered clinical medicine assistant.
+A Flutter workspace for doctors with patient records, appointments, a lab and pharmacy, nurse and ambulance coordination, a doctor directory, and messaging. The FastAPI backend uses PostgreSQL for records and Redis for signup verification and real-time messaging. Supabase Auth handles SMS verification when configured.
 
-Built as an end-to-end system: Flutter mobile client, FastAPI backend, PostgreSQL for persistence, Redis for caching/sessions/pub-sub, fully containerized with Docker.
+## Run locally
 
-# Features
-1. Authentication — Phone + OTP verification, JWT sessions, Redis-backed OTP storage with TTL expiry
-2. Patient Management — Multi-step patient intake, chief complaint tracking, severity triage
-3. Appointments — Calendar-based scheduling, live dashboard stat integration, status workflow (scheduled/completed/cancelled/no-show)
-4. Lab Management — Test ordering, status pipeline (pending → in progress → completed), result notes
-5. Pharmacy — Shared medicine inventory, multi-item prescriptions, transaction-safe stock decrement with insufficient-stock rejection
-6. Nurse Manager — Staff directory, patient assignment, duty-status tracking
-7. Ambulance Dispatch — Fleet management with concurrency-safe auto-assignment (SELECT ... FOR UPDATE SKIP LOCKED), graceful handling of fleet exhaustion
-8. Doctor Messaging — Real-time chat via WebSocket + Redis Pub/Sub, with per-conversation access control
-9. AI Medicine Assistant — LLM-backed drug information lookup, scoped strictly to clinical queries, with mandatory disclaimer enforcement
-10. Team Directory — Practice-wide doctor listing with privacy-gated contact info (phone revealed only after a conversation exists)
-# Tech Stack
-Layer	Technology
-Mobile	Flutter, Provider (state management), Dio (HTTP), WebSocket
-Backend	FastAPI, SQLAlchemy 2.0 (async), Pydantic, Alembic
-Database	PostgreSQL 16
-Cache / Sessions / Pub-Sub	Redis 7
-AI	OpenAI API (clinical medicine assistant)
-Infrastructure	Docker, Docker Compose
-Architecture
+Install Docker with Compose, Python 3, and Flutter with Dart 3.10.4 or newer.
 
-Every backend module (Patients, Appointments, Lab, Pharmacy, Nurses, Ambulance, Messaging) enforces doctor-level data isolation — one practitioner can never read or write another's patient data. Cross-tenant access attempts return 404 (not 403) to avoid leaking record existence. This is verified with automated integration tests per module, not assumed from query structure.
+From the repository root, enter `backend` and create a local `.env` if you do not already have one.
 
-mobile/          Flutter app — one feature folder per module,
-                  mirroring the backend's module structure
-backend/
-  app/
-    modules/      auth, patients, appointments, lab, pharmacy,
-                  nurses, ambulance, messaging, dashboard, doctors
-    ai_assistant/  LLM-backed medicine query endpoint
-    core/          config, security, Redis client
-    db/            SQLAlchemy session/engine setup
-  alembic/         database migrations
-  docker-compose.yml
+```powershell
+Set-Location backend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-# Key backend patterns used throughout:
+Set `JWT_SECRET` in `backend/.env` to the generated value if it is empty or still uses the old example value. See the SMS setup below to enable phone sign-in. If reusing a local environment file, check that its database and Redis URLs match the Docker service names in `.env.example`.
 
-Cache-aside for dashboard stats (Redis, 30s TTL), invalidated on every write that affects the cached data
-Row-level locking (FOR UPDATE SKIP LOCKED) for ambulance auto-assignment to prevent race conditions under concurrent dispatch requests
-WebSocket + Redis Pub/Sub bridge for real-time messaging across multiple connected clients
-Getting Started
-Prerequisites
-Docker & Docker Compose
-Flutter SDK
-An OpenAI API key (for the AI Medicine Assistant)
-Backend
-bash
-cd backend
-cp .env.example .env   # fill in DATABASE_URL, REDIS_URL, JWT_SECRET, OPENAI_API_KEY
-docker compose up --build -d
+```powershell
+docker compose up -d --build
 docker compose exec api alembic upgrade head
+Invoke-RestMethod http://localhost:8000/health
+```
 
-Verify it's running:
+The health endpoint returns HTTP 200 when both services respond and HTTP 503 when either is unavailable. [Local API docs](http://localhost:8000/docs)
 
-bash
-curl http://localhost:8000/health
-# {"status":"ok","db":true,"redis":true}
+In another terminal at the repository root, start the app.
 
-API docs available at http://localhost:8000/docs.
-
-Mobile
-bash
-cd mobile
+```powershell
+Set-Location mobile
 flutter pub get
-
-Update lib/core/constants.dart with your backend's LAN IP if testing on a physical device:
-
-dart
-static const String baseUrl = 'http://<your-lan-ip>:8000';
-bash
 flutter run
-Security Notes
-JWT-based auth with Redis-backed OTP (single-use, 5-minute expiry)
-Doctor-scoped data access enforced at the query level across every module, not just the UI
-WebSocket connections validate conversation participation before allowing a connection
-Contact information (phone numbers) gated behind an existing relationship (conversation), not exposed in the general directory
+```
+
+| Target | API address |
+| --- | --- |
+| Android emulator | `http://10.0.2.2:8000` by default |
+| Web, desktop, or iOS Simulator | `http://localhost:8000` by default |
+| Physical device | Start an Android debug build with `flutter run --dart-define=API_BASE_URL=http://YOUR_COMPUTER_IP:8000`. Set `API_BIND_HOST=0.0.0.0` in the backend's `.env` and recreate the API container on a trusted development network. |
+
+For a deployed API, pass its HTTPS URL through `API_BASE_URL`. Changing the JWT secret invalidates access tokens issued with the previous secret.
+
+Update the Flutter app and backend together. Signup now passes the verification token returned by the API, and chat authenticates through the WebSocket handshake header.
+
+## Receive OTPs by SMS
+
+1. Open your Supabase project. Go to **Authentication → Sign In / Providers → Phone** and enable phone sign-in. Leave new-user signup enabled if doctors need to register from the app. [Supabase phone sign-in](https://supabase.com/docs/guides/auth/phone-login)
+2. Configure an SMS delivery provider in Supabase if you need codes delivered to a phone. Supabase Auth requires a delivery provider for SMS. The app communicates with Supabase Auth using only the project URL and publishable key. [Supabase SMS requirements](https://supabase.com/docs/guides/auth/phone-login#enabling-phone-sign-in)
+3. Copy the **Project URL** and **Publishable key** from the Supabase **Connect** dialog into `backend/.env`. [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
+
+   ```dotenv
+   SUPABASE_URL=https://your-project-ref.supabase.co
+   SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key
+   DEV_LOG_OTP=false
+   ```
+
+4. Restart the FastAPI process. With Docker Compose, run `docker compose up -d --build --force-recreate api` from `backend`. In Flutter, choose your country code, enter your number, tap **Send OTP**, and enter the code from your SMS inbox.
+
+Supabase Auth requests delivery through the configured provider and verifies the phone code. The FastAPI backend uses the verified phone number to sign in the existing doctor or continue registration. Doctor profiles and patient records are stored in the app's PostgreSQL database.
+
+For the local acceptance scripts, leave both Supabase settings unset and opt in to the synthetic OTP flow with `DEV_LOG_OTP=true`. Those codes appear in `docker compose logs --tail=30 api`. The backend selects SMS whenever both Supabase settings are configured.
+
+## Project layout and checks
+
+| Path | Contents |
+| --- | --- |
+| `backend/app/modules` | FastAPI routes, models, and schemas by feature |
+| `backend/alembic/versions` | PostgreSQL schema migrations |
+| `mobile/lib/features` | Flutter screens, models, and state by feature |
+| `mobile/lib/core` | API configuration, HTTP client, and token storage |
+
+Run `flutter analyze` and `flutter test` from `mobile`. With the development stack running, execute the backend acceptance scripts below from `backend`. They create synthetic records in the configured database.
+
+```powershell
+python test_phase6.py
+python test_phase7.py
+docker compose exec -T api python test_phase8.py
+docker compose exec -T api python test_ai_llm.py
+```
+
+## Deployment status
+
+The current setup is for development with synthetic data. A deployment for real patient records needs a configured SMS provider, doctor identity verification, access controls suited to the organization, and a privacy and operational review. The medicine assistant uses an optional external API and a built-in reference fallback. Keep patient-identifiable information out of its prompts and validate the feature before clinical use.

@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/ambulance_model.dart';
 
-class AmbulanceProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class AmbulanceProvider extends SessionNotifier {
 
   List<AmbulanceUnitModel> _units = [];
   List<DispatchRequestModel> _dispatches = [];
@@ -25,7 +24,7 @@ class AmbulanceProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(ApiConstants.ambulanceUnits);
+      final response = await apiClient.dio.get(ApiConstants.ambulanceUnits);
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data;
         _units = data.map((item) => AmbulanceUnitModel.fromJson(item)).toList();
@@ -33,7 +32,7 @@ class AmbulanceProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load ambulance units';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching ambulance units';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching ambulance units');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -53,7 +52,7 @@ class AmbulanceProvider extends ChangeNotifier {
         queryParams['status'] = statusFilter;
       }
 
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         '${ApiConstants.ambulanceDispatch}es',
         queryParameters: queryParams,
       );
@@ -65,7 +64,7 @@ class AmbulanceProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load dispatch requests';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching dispatch requests';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching dispatch requests');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -83,7 +82,7 @@ class AmbulanceProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.ambulanceDispatch,
         data: {
           'patient_id': patientId,
@@ -100,7 +99,7 @@ class AmbulanceProvider extends ChangeNotifier {
         return newDispatch;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to dispatch ambulance';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to dispatch ambulance');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -116,7 +115,7 @@ class AmbulanceProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.patch(
+      final response = await apiClient.dio.patch(
         '${ApiConstants.ambulanceDispatch}/$dispatchId',
         data: {'status': newStatus},
       );
@@ -129,7 +128,7 @@ class AmbulanceProvider extends ChangeNotifier {
         return true;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to update dispatch status';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to update dispatch status');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

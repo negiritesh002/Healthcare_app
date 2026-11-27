@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/pharmacy_model.dart';
 
-class PharmacyProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class PharmacyProvider extends SessionNotifier {
 
   List<MedicineModel> _medicines = [];
   List<PrescriptionModel> _prescriptions = [];
@@ -25,7 +24,7 @@ class PharmacyProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(ApiConstants.medicines);
+      final response = await apiClient.dio.get(ApiConstants.medicines);
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data;
         _medicines = data.map((item) => MedicineModel.fromJson(item)).toList();
@@ -33,7 +32,7 @@ class PharmacyProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load medicines';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching medicines';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching medicines');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -53,7 +52,7 @@ class PharmacyProvider extends ChangeNotifier {
         queryParams['status'] = statusFilter;
       }
 
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         ApiConstants.prescriptions,
         queryParameters: queryParams,
       );
@@ -65,7 +64,7 @@ class PharmacyProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load prescriptions';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching prescriptions';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching prescriptions');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -83,7 +82,7 @@ class PharmacyProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.post(
+      final response = await apiClient.dio.post(
         ApiConstants.prescriptions,
         data: {
           'patient_id': patientId,
@@ -99,7 +98,7 @@ class PharmacyProvider extends ChangeNotifier {
         return newPrescription;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to create prescription';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to create prescription');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -115,7 +114,7 @@ class PharmacyProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.patch(
+      final response = await apiClient.dio.patch(
         '${ApiConstants.prescriptions}/$prescriptionId',
         data: {'status': newStatus},
       );
@@ -128,7 +127,7 @@ class PharmacyProvider extends ChangeNotifier {
         return true;
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Failed to update prescription status';
+      _errorMessage = ApiClient.errorDetail(e, 'Failed to update prescription status');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {

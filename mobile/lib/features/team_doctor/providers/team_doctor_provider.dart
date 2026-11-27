@@ -1,11 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import '../../../core/api_client.dart';
 import '../../../core/constants.dart';
+import '../../../core/session_notifier.dart';
 import '../models/team_doctor_model.dart';
 
-class TeamDoctorProvider extends ChangeNotifier {
-  final ApiClient _apiClient = ApiClient();
+class TeamDoctorProvider extends SessionNotifier {
 
   List<TeamDoctorModel> _doctors = [];
   TeamDoctorModel? _selectedDoctorDetail;
@@ -28,7 +27,7 @@ class TeamDoctorProvider extends ChangeNotifier {
         queryParams['specialty'] = specialtyFilter;
       }
 
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         ApiConstants.doctors,
         queryParameters: queryParams,
       );
@@ -40,7 +39,7 @@ class TeamDoctorProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load team doctors';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error fetching team doctors';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error fetching team doctors');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -56,7 +55,7 @@ class TeamDoctorProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _apiClient.dio.get(
+      final response = await apiClient.dio.get(
         '${ApiConstants.doctors}/$doctorId',
       );
 
@@ -66,7 +65,7 @@ class TeamDoctorProvider extends ChangeNotifier {
         _errorMessage = 'Failed to load doctor profile';
       }
     } on DioException catch (e) {
-      _errorMessage = e.response?.data?['detail'] ?? 'Network error loading doctor profile';
+      _errorMessage = ApiClient.errorDetail(e, 'Network error loading doctor profile');
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
